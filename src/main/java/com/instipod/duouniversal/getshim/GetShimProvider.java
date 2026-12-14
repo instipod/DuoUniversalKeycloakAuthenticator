@@ -6,27 +6,21 @@ import jakarta.ws.rs.Produces;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.MultivaluedMap;
 import jakarta.ws.rs.core.Response;
+import jakarta.ws.rs.core.UriBuilder;
 import jakarta.ws.rs.core.UriInfo;
 import org.keycloak.forms.login.LoginFormsProvider;
 import org.keycloak.models.KeycloakContext;
 import org.keycloak.models.KeycloakSession;
 import org.keycloak.services.resource.RealmResourceProvider;
-import org.owasp.encoder.Encode;
+import org.keycloak.services.resources.LoginActionsService;
 
 import java.net.URI;
-import java.net.URISyntaxException;
-import java.net.URLEncoder;
-import java.nio.charset.StandardCharsets;
 
 public class GetShimProvider implements RealmResourceProvider {
     private final KeycloakSession session;
 
     public GetShimProvider(KeycloakSession session) {
         this.session = session;
-    }
-
-    private static String urlEncode(String value) {
-        return URLEncoder.encode(value, StandardCharsets.UTF_8);
     }
 
     @Override
@@ -58,33 +52,32 @@ public class GetShimProvider implements RealmResourceProvider {
         String clientId = queryParams.getFirst("kc_client_id");
         String tabId = queryParams.getFirst("kc_tab_id");
 
-        String actionUrl = uriInfo.getBaseUri().toString() + "realms/" + urlEncode(realm);
-        actionUrl = actionUrl + "/login-actions/authenticate";
-        actionUrl = actionUrl + "?execution=" + urlEncode(authenticationExecution);
-        actionUrl = actionUrl + "&client_id=" + urlEncode(clientId);
-        actionUrl = actionUrl + "&tab_id=" + urlEncode(tabId);
+        // Bind decoded values as template parameters so literal percent escapes round-trip.
+        URI actionUrl = LoginActionsService.authenticationFormProcessor(uriInfo)
+                .queryParam("execution", "{execution}")
+                .queryParam("client_id", "{client_id}")
+                .queryParam("tab_id", "{tab_id}")
+                .build(realm, authenticationExecution, clientId, tabId);
 
         if (!queryParams.containsKey("kc_session_code") || !queryParams.containsKey("state") || !queryParams.containsKey("duo_code")) {
             // session code is required, redirect back to beginning of auth flow
             // or if they don't have duo information, send them to beginning as well
-            try {
-                return Response.temporaryRedirect(new URI(actionUrl)).build();
-            } catch (URISyntaxException exception) {
-                return Response.serverError().build();
-            }
+            return Response.temporaryRedirect(actionUrl).build();
         }
 
         String sessionCode = queryParams.getFirst("kc_session_code");
         String state = queryParams.getFirst("state");
         String duoCode = queryParams.getFirst("duo_code");
 
-        actionUrl = actionUrl + "&session_code=" + urlEncode(sessionCode);
-        actionUrl = actionUrl + "&state=" + urlEncode(state);
-        actionUrl = actionUrl + "&duo_code=" + urlEncode(duoCode);
+        URI callbackAction = UriBuilder.fromUri(actionUrl)
+                .queryParam("session_code", "{session_code}")
+                .queryParam("state", "{state}")
+                .queryParam("duo_code", "{duo_code}")
+                .build(sessionCode, state, duoCode);
 
         LoginFormsProvider forms = session.getProvider(LoginFormsProvider.class);
-        forms.setAttribute("actionUrl", Encode.forHtmlAttribute(actionUrl));
-        forms.setAttribute("authenticationExecution", Encode.forHtmlAttribute(authenticationExecution));
+        forms.setAttribute("actionUrl", callbackAction.toString());
+        forms.setAttribute("authenticationExecution", authenticationExecution);
         return forms.createForm("duo-universal-callback.ftl");
     }
 
