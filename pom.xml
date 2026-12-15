@@ -6,12 +6,12 @@
 
     <groupId>com.instipod</groupId>
     <artifactId>duouniversalkeycloakauthenticator</artifactId>
-    <version>1.2.1</version>
+    <version>1.2.2</version>
     <packaging>jar</packaging>
 
     <properties>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
-        <keycloak.version>26.8.1</keycloak.version>
+        <keycloak.version>26.8.2</keycloak.version>
     </properties>
 
     <distributionManagement>
